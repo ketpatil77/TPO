@@ -60,6 +60,26 @@ function normalizeTerms(values) {
     return [...new Set(list.map(normalizeTerm).filter(Boolean))];
 }
 
+// Keep dotted names and language suffixes intact; treat other punctuation as separators.
+function searchableText(value) {
+    const tokens = String(value).toLowerCase().match(/\.?[\p{L}\p{N}]+(?:\.[\p{L}\p{N}]+)*(?:\+\+|#)?/gu);
+    return tokens ? ` ${tokens.join(' ')} ` : '';
+}
+
+const ALIASES_BY_TERM = new Map();
+for (const [alias, canonical] of SYNONYM_MAP) {
+    if (!ALIASES_BY_TERM.has(canonical)) ALIASES_BY_TERM.set(canonical, new Set([searchableText(canonical)]));
+    ALIASES_BY_TERM.get(canonical).add(searchableText(alias));
+}
+
+function hasWholeTerm(term, text) {
+    const phrases = ALIASES_BY_TERM.get(term) || [searchableText(term)];
+    for (const phrase of phrases) {
+        if (phrase && text.includes(phrase)) return true;
+    }
+    return false;
+}
+
 /**
  * Checks matching coverage of required/preferred terms against candidate text,
  * accounting for synonyms and variations.
@@ -68,25 +88,8 @@ function textCoverage(terms, text) {
     if (!terms || !terms.length) return 1;
     if (!text) return 0;
 
-    const loweredText = String(text).toLowerCase();
-    const normalizedText = normalizeTerm(text);
-
-    let matchedCount = 0;
-    for (const term of terms) {
-        const canonical = normalizeTerm(term);
-        // Match canonical name, raw term, or any synonym pointing to the canonical name
-        let found = loweredText.includes(canonical) || normalizedText.includes(canonical);
-        if (!found) {
-            for (const [alias, target] of SYNONYM_MAP.entries()) {
-                if (target === canonical && (loweredText.includes(alias) || normalizedText.includes(alias))) {
-                    found = true;
-                    break;
-                }
-            }
-        }
-        if (found) matchedCount++;
-    }
-
+    const searchText = searchableText(text);
+    const matchedCount = terms.filter(term => hasWholeTerm(normalizeTerm(term), searchText)).length;
     return matchedCount / terms.length;
 }
 
@@ -104,14 +107,9 @@ function scoreCandidate(student, criteria) {
     const preferred = normalizeTerms(criteria.preferred_skills);
     const allowedBranches = normalizeTerms(criteria.branches);
 
-    // Check missing required skills using synonym-aware textCoverage & direct skill check
-    const missingRequired = required.filter(reqSkill => {
-        const canonicalReq = normalizeTerm(reqSkill);
-        const directMatch = studentSkills.includes(canonicalReq);
-        if (directMatch) return false;
-        // Text-based fallback search for synonyms in student profile
-        return textCoverage([canonicalReq], allStudentText) === 0;
-    });
+    const searchableProfile = searchableText(allStudentText);
+    const matchesSkill = skill => studentSkills.includes(skill) || hasWholeTerm(skill, searchableProfile);
+    const missingRequired = required.filter(skill => !matchesSkill(skill));
 
     const reasons = [];
 
@@ -131,10 +129,7 @@ function scoreCandidate(student, criteria) {
     const eligible = reasons.length === 0;
     const targetSkills = [...new Set([...required, ...preferred])];
 
-    const matchedTargetSkills = targetSkills.filter(skill => {
-        const canonical = normalizeTerm(skill);
-        return studentSkills.includes(canonical) || textCoverage([canonical], allStudentText) > 0;
-    });
+    const matchedTargetSkills = targetSkills.filter(matchesSkill);
 
     const skillsScore = targetSkills.length ? matchedTargetSkills.length / targetSkills.length : 1;
     const keywords = normalizeTerms(criteria.keywords);

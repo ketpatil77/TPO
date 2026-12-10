@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { normalizeTerm, scoreCandidate } = require('../src/utils/matching');
+const { normalizeTerm, textCoverage, scoreCandidate } = require('../src/utils/matching');
 
 test('normalizes common skill aliases', () => {
     assert.equal(normalizeTerm('JS'), 'javascript');
@@ -29,4 +29,29 @@ test('eligible student receives explainable weighted score', () => {
     assert.equal(result.eligible, true);
     assert.equal(result.score, 85);
     assert.deepEqual(result.missing_required, []);
+});
+
+
+test('text coverage only counts whole skills, not unrelated substrings', () => {
+    assert.equal(textCoverage(['JavaScript', 'Go', 'SQL'], 'JSON Django NoSQL'), 0);
+    assert.equal(textCoverage(['C', 'C#', '.NET'], 'C++ and net revenue'), 0);
+    assert.equal(textCoverage(['C++', 'C#', '.NET'], 'Built with C++17, C# and .NET.'), 1);
+});
+
+test('text coverage keeps aliases, skill phrases, and separators', () => {
+    assert.equal(textCoverage(
+        ['JavaScript', 'PostgreSQL', 'Machine Learning', 'CI/CD', 'Node.js', 'Python', 'SQL'],
+        'JS, Postgres, machine-learning, CI / CD, Node.js, and Python/SQL'
+    ), 1);
+});
+
+test('unrelated profile text does not satisfy required placement skills', () => {
+    const student = { projects: [{ title: 'Django app', technologies: 'JSON, NoSQL' }] };
+    const criteria = { required_skills: ['JavaScript', 'Go'], preferred_skills: ['SQL'] };
+    const result = scoreCandidate(student, criteria);
+
+    assert.equal(result.eligible, false);
+    assert.equal(result.score, 0);
+    assert.deepEqual(result.missing_required, ['javascript', 'go']);
+    assert.deepEqual(result.matched_skills, []);
 });
