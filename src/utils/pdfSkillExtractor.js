@@ -86,9 +86,13 @@ const SKILLS = [
 
 async function extractPdfText(buffer) {
     const pdf = await getDocumentProxy(new Uint8Array(buffer));
-    if (pdf.numPages > 10) throw new Error('Resume PDF must be 10 pages or fewer.');
-    const result = await extractText(pdf, { mergePages: true });
-    return String(result.text || '').replace(/\s+/g, ' ').trim();
+    try {
+        if (pdf.numPages > 10) throw new Error('Resume PDF must be 10 pages or fewer.');
+        const result = await extractText(pdf, { mergePages: true });
+        return String(result.text || '').replace(/\s+/g, ' ').trim();
+    } finally {
+        await pdf.destroy();
+    }
 }
 
 function boundaryPattern(term) {
